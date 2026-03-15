@@ -48,6 +48,24 @@ npm run commitlint
 - POSIX-compatible shell syntax required (no bash/zsh-specific features)
 - Branch names must not contain slashes — use dashes instead (slashes create nested directories under `worktreesDir`)
 
+## BMAD Method
+
+This project uses BMAD Method v6.1.0 with the BMM (Agile) module.
+
+**Paths:**
+- Config: `_bmad/bmm/config.yaml`
+- Epics: `docs/planning-artifacts/epics.md`
+- Sprint status: `docs/implementation-artifacts/sprint-status.yaml`
+- Stories: `docs/implementation-artifacts/{epic}-{story}-{kebab-title}.md`
+
+**Story key format:** `{epic}-{story}-{kebab-title}` (e.g., `3-17-fix-fzf-esc-cancellation-silently-ignored`)
+
+**Agents:**
+- SM (Bob): `[SP]` Sprint Planning, `[CS]` Create Story, `[ER]` Epic Retro, `[CC]` Course Correction
+- Dev (Amelia): `[DS]` Dev Story, `[CR]` Code Review
+
+**Skills:** `/launch-sprint`, `/sprint-orchestrator`, `/retrospective`
+
 ## Definition of Done (user-facing changes)
 
 Every story that adds or changes a user-visible feature must also:
@@ -55,7 +73,7 @@ Every story that adds or changes a user-visible feature must also:
 - Update the relevant `_help_*` function in `lib/commands.sh` (per-command `--help` is the single source of truth)
 - Add 1–3 lines to README (Commands section or appropriate subsection)
 
-*Established in Sprint 6 retrospective (2026-02-21). See STORY-047 for the documentation audit that aligns existing content.*
+*Established in Sprint 6 retrospective (2026-02-21). See story `3-13-documentation-audit-align-readme-and-help` for the documentation audit that aligns existing content.*
 
 ## Commit Guidelines
 

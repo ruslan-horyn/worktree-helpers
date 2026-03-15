@@ -5,8 +5,8 @@ description: >
   "orchestrate sprint", "run stories sequentially", "execute sprint plan",
   "uruchom sprint", "wykonaj stories sekwencyjnie", or wants sequential automated
   execution of sprint stories with Dev and QA sub-agents.
-  Accepts optional story IDs as arguments (e.g., "24 25 26").
-version: 2.0.0
+  Accepts optional story keys as arguments (e.g., "3-17 3-16").
+version: 3.0.0
 ---
 
 # Sprint Orchestrator
@@ -20,32 +20,31 @@ Never creates bare branches. Never chains commands with `&&`.
 
 ## Arguments
 
-Optional story IDs from skill arguments. Accepted formats:
+Optional story keys from skill arguments. Accepted formats:
 
-- Space-separated: `24 25 26`
-- Comma-separated: `24, 25, 26`
-- With prefix: `STORY-024 STORY-025`
-- Mixed: `24, STORY-025, 26`
+- Space-separated: `3-17 3-16`
+- Comma-separated: `3-17, 3-16`
+- Full key: `3-17-fix-fzf-esc-cancellation-silently-ignored`
+- Mixed: `3-17, 3-16-fix-wt-check-showing-help-instead-of-update-status`
 
-Normalize all to `STORY-XXX` format (zero-padded to 3 digits).
+Normalize all to the short key format (e.g., `3-17`) and then resolve the full key
+from `development_status` in `docs/implementation-artifacts/sprint-status.yaml`.
 
-**Without arguments:** execute all pending stories from the active sprint.
+**Without arguments:** execute all `ready-for-dev` stories from `development_status`.
 
-## Phase 0: Sprint Assessment
+## Phase 0: Assessment
 
-1. Read `.bmad/sprint-status.yaml` to find the active sprint and its stories
+1. Read `docs/implementation-artifacts/sprint-status.yaml`
 2. Build execution list:
-   - If arguments provided: filter to only those stories
-   - If no arguments: all stories with status != `completed`
-   - Skip completed stories
-   - Check dependency chains (blocked stories cannot execute before their blockers)
+   - If arguments provided: filter to only those story keys
+   - If no arguments: all story keys with `ready-for-dev` status
+   - Skip `done` stories and epic-level keys (`epic-*`)
 3. **Proceed without confirmation** — present the plan and start immediately:
 
 ```
-Sprint N — Executing:
-  1. STORY-024 (3pts) — Fix race condition
-  2. STORY-025 (5pts) — Improve UX
-Total: X stories, Y points
+Epic 3 — Executing:
+  1. 3-17-fix-fzf-esc-cancellation-silently-ignored (ready-for-dev)
+Total: 1 story
 ```
 
 ## Phase 1: Story Loop
@@ -63,13 +62,13 @@ git worktree list --porcelain
 ```
 
 - If current directory **is already** the correct linked worktree for this story
-  (branch matches `story-XXX-*`): proceed to Step 2.
+  (branch matches `story-{key}*`): proceed to Step 2.
 - If current directory **is the main working tree or a different worktree**:
   create a new worktree:
 
 ```
 WORKTREES_DIR=$(jq -r '.worktreesDir' .worktrees/config.json)
-git worktree add "${WORKTREES_DIR}/story-XXX" -b story-XXX-<kebab-title>
+git worktree add "${WORKTREES_DIR}/story-{key}" -b story-{full-key}
 ```
 
 Store the worktree path as `WORKTREE_PATH` — pass it to all agent prompts.
@@ -79,17 +78,23 @@ If worktree creation fails:
 - Use AskUserQuestion with Option B (see Error Handling)
 - Do NOT proceed until resolved
 
-**Branch naming:** `story-XXX-<kebab-title>` — NO slashes.
+**Branch naming:** `story-{full-key}` — NO slashes.
+Example: `story-3-17-fix-fzf-esc-cancellation-silently-ignored`
 
 ### Step 2: Story Doc
 
-Verify `docs/stories/STORY-XXX.md` exists. If missing, spawn a Story Creator agent:
+Verify `docs/implementation-artifacts/{full-key}.md` exists. If missing, spawn a Story Creator agent:
 
 ```
 Task(
-  description="Create story doc STORY-XXX",
+  description="Create story doc {full-key}",
   subagent_type="general-purpose",
-  prompt="Invoke the Skill tool FIRST: Skill(skill: \"bmad:create-story\", args: \"STORY-XXX\"). Follow the skill's workflow to create the story document."
+  prompt="Create a story doc at docs/implementation-artifacts/{full-key}.md. Include:
+  - Story title and description
+  - Acceptance Criteria (numbered, specific, testable)
+  - Definition of Done (checklist)
+  - Technical Notes
+  Base it on the story key: {full-key}"
 )
 ```
 
@@ -107,7 +112,7 @@ guidelines that Dev will use as their implementation target.
 
 ```
 result = Task(
-  description="QA pre-dev STORY-XXX",
+  description="QA pre-dev {full-key}",
   subagent_type="general-purpose",
   prompt=<<QA_PRE_DEV_PROMPT>>
 )
@@ -123,7 +128,7 @@ Spawn Dev. The goal is to make the pre-written tests pass.
 
 ```
 result = Task(
-  description="Dev STORY-XXX",
+  description="Dev {full-key}",
   subagent_type="general-purpose",
   prompt=<<DEV_PROMPT>>
 )
@@ -143,7 +148,7 @@ Spawn QA for final code review against the pre-written tests.
 
 ```
 result = Task(
-  description="QA review STORY-XXX",
+  description="QA review {full-key}",
   subagent_type="general-purpose",
   prompt=<<QA_REVIEW_PROMPT>>
 )
@@ -154,7 +159,7 @@ Parse result:
 - `DONE. Issues found.` → read updated story doc, spawn a **Dev Fix Agent**:
   ```
   Task(
-    description="Dev fix STORY-XXX",
+    description="Dev fix {full-key}",
     subagent_type="general-purpose",
     prompt=<<DEV_FIX_PROMPT>>
   )
@@ -172,28 +177,28 @@ Parse result:
    - Commit with conventional format per CLAUDE.md (no Co-Authored-By)
 2. **Do NOT merge to main** — user handles merges via PR/worktree workflow
 3. **Update sprint-status.yaml** (always mandatory):
-   - Set story status → `completed`, `completion_date` → today
-   - Recalculate `completed_points`
+   - Set story status → `done` in `development_status`
+   - Update `last_updated` to today
 4. **Update story doc**: Set Status → `Completed`, tick off DoD checklist
 
 ### Step 7: Story Report
 
 ```
-STORY-XXX complete.
+{full-key} complete.
 - Worktree: <WORKTREE_PATH>
 - Commit: <short-hash> — <message>
-- Tests: X passed (including test/STORY-XXX.bats)
+- Tests: X passed (including test/{story-id}.bats)
 - Merge: deferred — open PR when ready
 ```
 
-## Phase 2: Sprint Report
+## Phase 2: Report
 
 ```
-Sprint N — Complete
-| Story | Points | Result |
-|-------|--------|--------|
-| STORY-024 | 3 | completed |
-Total: X/Y stories, Z points
+Epic 3 — Stories Executed
+| Story | Result |
+|-------|--------|
+| 3-17-fix-fzf-esc-cancellation-silently-ignored | done |
+Total: 1/1 stories
 ```
 
 ## Orchestrator Rules
@@ -203,7 +208,7 @@ Total: X/Y stories, Z points
 2. **No separate reports**: All progress written to the story doc by agents.
 3. **Auto-proceed**: Do not ask user for confirmation to start execution.
    Just present the plan and go.
-4. **Branch naming**: NO slashes — `story-XXX-<kebab-title>`.
+4. **Branch naming**: NO slashes — `story-{full-key}`.
 5. **No `&&` chains**: Never chain commands with `&&`. Use separate commands.
 6. **WORKTREE_MODE always active**: Never create branches without worktrees.
 7. **Blockers → retrospective first**: Always append to `docs/retrospectives/blockers.md`
@@ -218,13 +223,13 @@ Total: X/Y stories, Z points
 | Dev blocked (cannot implement) | Append to blockers.md → AskUserQuestion (Option B) |
 | QA issues persist after 2 fix cycles | Append to blockers.md → AskUserQuestion (Option B) |
 | Agent crash | Append to blockers.md → AskUserQuestion (Option B) |
-| Story doc missing | Spawn Story Creator with `Skill(skill: "bmad:create-story")` |
+| Story doc missing | Spawn Story Creator (see Step 2) |
 
 ### Option B: AskUserQuestion Template
 
 ```
 AskUserQuestion(
-  question: "STORY-XXX blocked at <step>: <reason>. How to proceed?",
+  question: "{full-key} blocked at <step>: <reason>. How to proceed?",
   options: [
     {
       label: "Retry",
@@ -232,10 +237,10 @@ AskUserQuestion(
     },
     {
       label: "Skip story",
-      description: "Mark as skipped, continue to next story in sprint"
+      description: "Mark as skipped, continue to next story"
     },
     {
-      label: "Stop sprint",
+      label: "Stop",
       description: "Halt execution — I will investigate manually"
     }
   ]
@@ -247,7 +252,7 @@ AskUserQuestion(
 Append to `docs/retrospectives/blockers.md` (create file if missing):
 
 ```markdown
-## STORY-XXX — <date>
+## {full-key} — <date>
 
 - **Stage:** <which step failed, e.g. "Step 3: QA Pre-Dev">
 - **Reason:** <error or failure description>
@@ -268,9 +273,9 @@ OVERRIDES:
   2. No sprint-status update — orchestrator handles
   3. No Co-Authored-By lines (CLAUDE.md convention)
   4. POSIX-compatible shell only in wt.sh and lib/*.sh
-  5. Scope discipline: only modify files that {{STORY_ID}} owns
+  5. Scope discipline: only modify files that {{STORY_KEY}} owns
   6. Use `npm test` to run tests
-  7. Do NOT create separate report files — write all progress to docs/stories/{{STORY_ID}}.md
+  7. Do NOT create separate report files — write all progress to docs/implementation-artifacts/{{STORY_KEY}}.md
   8. Do NOT chain commands with && — use separate commands on separate lines
   9. Working directory: {{WORKTREE_PATH}}
 ```
@@ -278,20 +283,18 @@ OVERRIDES:
 ### <<QA_PRE_DEV_PROMPT>>
 
 ```
-STEP 1: Invoke the Skill tool FIRST:
-  Skill(skill: "qa-engineer")
-
-STEP 2: Read docs/stories/{{STORY_ID}}.md
+STEP 1: Read docs/implementation-artifacts/{{STORY_KEY}}.md
   Understand the full scope: AC, Technical Notes, DoD.
 
-STEP 3: Validate and update AC and DoD in docs/stories/{{STORY_ID}}.md.
+STEP 2: Validate and update AC and DoD in docs/implementation-artifacts/{{STORY_KEY}}.md.
   AC must be: numbered, specific, and testable (not vague)
   DoD must be: a checklist of concrete verifiable items
   If either is incomplete or vague — rewrite them in the story doc now.
   Do not proceed to test writing until AC and DoD are solid.
 
-STEP 4: Write comprehensive BATS acceptance tests.
-  Create test/{{STORY_ID}}.bats with full coverage:
+STEP 3: Write comprehensive BATS acceptance tests.
+  Derive a test filename from the story key (e.g., 3-17 → test/3-17.bats):
+  Create test/{{SHORT_KEY}}.bats with full coverage:
 
   - Happy paths: one test per AC item
   - Edge cases: empty input, missing arguments, wrong argument types
@@ -307,11 +310,11 @@ STEP 4: Write comprehensive BATS acceptance tests.
   Tests MUST fail at this stage — no implementation exists yet. That is expected.
   If tests somehow pass already: add a comment flagging this for Dev to investigate.
 
-STEP 5: Run npm test to confirm new tests are failing (expected).
+STEP 4: Run npm test to confirm new tests are failing (expected).
   If tests pass before implementation: flag as "WARNING: tests may not be testing
   correctly" in the story doc.
 
-STEP 6: Append a "## Pattern Guidelines" section to docs/stories/{{STORY_ID}}.md.
+STEP 5: Append a "## Pattern Guidelines" section to docs/implementation-artifacts/{{STORY_KEY}}.md.
   Analyze the story scope and fill in ONLY sections relevant to what Dev will touch.
   These are guidelines for Dev, not blockers.
 
@@ -374,41 +377,37 @@ STEP 6: Append a "## Pattern Guidelines" section to docs/stories/{{STORY_ID}}.md
 << Project-Specific Overrides >>
 
 RETURN TO ORCHESTRATOR:
-  DONE — test/{{STORY_ID}}.bats created, story doc updated with AC/DoD/Pattern Guidelines.
+  DONE — test/{{SHORT_KEY}}.bats created, story doc updated with AC/DoD/Pattern Guidelines.
   BLOCKED: <reason> — if you cannot write tests.
 ```
 
 ### <<DEV_PROMPT>>
 
 ```
-STEP 1: Invoke the Skill tool FIRST:
-  Skill(skill: "bmad:dev-story", args: "{{STORY_ID}}")
-  This is your PRIMARY workflow guide.
-
-STEP 2: Read docs/stories/{{STORY_ID}}.md
+STEP 1: Read docs/implementation-artifacts/{{STORY_KEY}}.md
   Pay special attention to:
   - Acceptance Criteria — defines what you must implement
   - Definition of Done — checklist you must complete before returning DONE
   - Pattern Guidelines — follow these in your implementation
 
-STEP 3: Run npm test to see the current failing tests:
-  Focus on test/{{STORY_ID}}.bats — these are your acceptance tests.
+STEP 2: Run npm test to see the current failing tests:
+  Focus on test/{{SHORT_KEY}}.bats — these are your acceptance tests.
   Your goal is to make ALL of them pass.
 
-STEP 4: Implement the feature.
+STEP 3: Implement the feature.
   SKIP: branch creation (handled by orchestrator), web-app examples, browser testing.
 
   After each significant change: run npm test
-  Do not mark DONE until test/{{STORY_ID}}.bats is fully green.
+  Do not mark DONE until test/{{SHORT_KEY}}.bats is fully green.
 
-STEP 5: Run linter:
+STEP 4: Run linter:
   shellcheck -x wt.sh lib/*.sh
   Fix all warnings before returning.
 
-STEP 6: Tick off the DoD checklist in docs/stories/{{STORY_ID}}.md.
+STEP 5: Tick off the DoD checklist in docs/implementation-artifacts/{{STORY_KEY}}.md.
 
 PROGRESS TRACKING:
-  Update the "## Progress Tracking" section in docs/stories/{{STORY_ID}}.md:
+  Update the "## Progress Tracking" section in docs/implementation-artifacts/{{STORY_KEY}}.md:
   - Files changed (with change type and description)
   - Test results after each cycle
   - Decisions made (especially deviations from Pattern Guidelines)
@@ -423,13 +422,10 @@ RETURN TO ORCHESTRATOR:
 ### <<DEV_FIX_PROMPT>>
 
 ```
-STEP 1: Invoke the Skill tool FIRST:
-  Skill(skill: "bmad:dev-story", args: "{{STORY_ID}}")
-
-STEP 2: Read docs/stories/{{STORY_ID}}.md — focus on the "## QA Review" section.
+STEP 1: Read docs/implementation-artifacts/{{STORY_KEY}}.md — focus on the "## QA Review" section.
   It contains issues found by QA with severity, description, and file locations.
 
-STEP 3: Fix each issue listed.
+STEP 2: Fix each issue listed.
   Do NOT fix items marked as "won't fix" or "architectural" — those require user decision.
 
   While fixing, apply pattern checks from the story's "## Pattern Guidelines" section:
@@ -455,10 +451,10 @@ STEP 3: Fix each issue listed.
   Config as Data (if applicable):
     - Does the fix read config.json directly instead of via GWT_* globals?
 
-STEP 4: Run npm test.
+STEP 3: Run npm test.
   Run linter: shellcheck -x wt.sh lib/*.sh
 
-STEP 5: Update the story doc — mark fixed issues as resolved in the QA Review section.
+STEP 4: Update the story doc — mark fixed issues as resolved in the QA Review section.
   For each pattern violation you fixed, note it in the QA Review section.
 
 << Project-Specific Overrides >>
@@ -469,13 +465,9 @@ RETURN: DONE
 ### <<QA_REVIEW_PROMPT>>
 
 ```
-STEP 1: Invoke the Skill tool FIRST:
-  Skill(skill: "qa-engineer")
-  This is your PRIMARY workflow guide.
+STEP 1: Read docs/implementation-artifacts/{{STORY_KEY}}.md — understand AC, implementation, and Pattern Guidelines.
 
-STEP 2: Read docs/stories/{{STORY_ID}}.md — understand AC, implementation, and Pattern Guidelines.
-
-STEP 3: Review all changed files (check git diff or the Progress Tracking section).
+STEP 2: Review all changed files (check git diff or the Progress Tracking section).
   For each file check:
   - POSIX compliance, style, variable quoting
   - AC coverage
@@ -512,12 +504,12 @@ STEP 3: Review all changed files (check git diff or the Progress Tracking sectio
     - Are new values read via `_config_load` and accessed through `GWT_*` globals?
     - Is the JSON file read directly anywhere? (it should not be)
 
-  Also verify test/{{STORY_ID}}.bats covers all AC, edge cases, and error paths.
+  Also verify test/{{SHORT_KEY}}.bats covers all AC, edge cases, and error paths.
 
-STEP 4: Run npm test.
+STEP 3: Run npm test.
   Run linter: shellcheck -x wt.sh lib/*.sh
 
-STEP 5: Write findings to docs/stories/{{STORY_ID}}.md in a new "## QA Review"
+STEP 4: Write findings to docs/implementation-artifacts/{{STORY_KEY}}.md in a new "## QA Review"
   section (append, do not overwrite existing content):
 
   ## QA Review
@@ -563,7 +555,8 @@ RETURN:
 
 ## References
 
-- `.bmad/sprint-status.yaml` — Live sprint tracking data
-- `docs/stories/STORY-XXX.md` — Single source of truth for each story
-- `docs/retrospectives/blockers.md` — Blocker log across all sprints
-- `test/STORY-XXX.bats` — Acceptance tests written by QA Pre-Dev
+- `docs/implementation-artifacts/sprint-status.yaml` — Live status tracking (epic-based)
+- `docs/implementation-artifacts/{story-key}.md` — Single source of truth for each story
+- `docs/planning-artifacts/epics.md` — Epic definitions and story index
+- `docs/retrospectives/blockers.md` — Blocker log
+- `test/{short-key}.bats` — Acceptance tests written by QA Pre-Dev

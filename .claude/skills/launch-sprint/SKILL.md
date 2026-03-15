@@ -4,61 +4,59 @@ description: >
   This skill should be used when the user asks to "launch stories", "start sprint",
   "run stories in parallel", "launch sprint stories", "create worktrees for sprint",
   "uruchom stories", or wants to create git worktrees for multiple sprint stories
-  simultaneously. Accepts optional story numbers as arguments (e.g., "23 22 15").
-version: 1.0.0
+  simultaneously. Accepts optional story keys as arguments (e.g., "3-17 3-16").
+version: 2.0.0
 ---
 
 # Launch Sprint Stories
 
-Analyze the active sprint, determine which stories can run in parallel, and create
+Analyze the epic in progress, determine which stories can run in parallel, and create
 git worktrees for each using `wt -n`. The user handles launching Claude Code sessions
 in the created worktrees manually.
 
 ## Usage
 
 ```
-/launch-sprint 23 22 15
-/launch-sprint              # auto-detect all parallelizable stories
+/launch-sprint 3-17 3-16
+/launch-sprint              # auto-detect all ready-for-dev stories
 ```
 
 ## Argument Parsing
 
-Parse story numbers from skill arguments. Accepted formats:
+Parse story keys from skill arguments. Accepted formats:
 
-- Space-separated: `23 22 15`
-- Comma-separated: `23, 22, 15`
-- With prefix: `STORY-023 STORY-022`
-- Mixed: `23, STORY-022, 15`
+- Space-separated: `3-17 3-16`
+- Comma-separated: `3-17, 3-16`
+- Full key: `3-17-fix-fzf-esc-cancellation-silently-ignored`
+- Mixed: `3-17, 3-16-fix-wt-check-showing-help-instead-of-update-status`
 
-Normalize all to `STORY-XXX` format (zero-padded to 3 digits).
+Normalize all to the short key format (e.g., `3-17`).
 
 ## Workflow
 
 ### Step 1 — Load Sprint Status
 
-1. Read `.bmad/sprint-status.yaml`
-2. Find the sprint with `status: "active"`
-3. Extract all stories from that sprint
+1. Read `docs/implementation-artifacts/sprint-status.yaml`
+2. Find all entries in `development_status` with value `ready-for-dev`
+3. These are the candidate stories for launch
 
 ### Step 2 — Determine Parallelizable Stories
 
-1. Filter stories: exclude `status: "completed"`
-2. Resolve dependencies: a story is **parallelizable** when all entries in its
-   `blocked_by` list have `status: "completed"`
-3. If arguments were provided, further filter to only those story IDs
-4. If no arguments: select all parallelizable stories automatically
+1. Filter `development_status` to only keys with `ready-for-dev` status
+2. Skip epic-level keys (those that start with `epic-`)
+3. If arguments were provided, further filter to only those story keys
+4. If no arguments: select all `ready-for-dev` stories automatically
 
 Present the execution plan:
 
 ```
-Sprint N — Parallel Launch Plan
+Epic 3 — Parallel Launch Plan
 
 Stories to launch:
-  STORY-022 (2pts) — Improve wt --init worktrees path prompt
-  STORY-015 (3pts) — Add more granular clear options
+  3-17 — fix-fzf-esc-cancellation-silently-ignored
 
-Total: 2 stories, 5 points
-Blocked (skipped): STORY-XXX (blocked by STORY-YYY)
+Total: 1 story
+Ready for dev: 3-17
 
 Proceed? [confirm with user]
 ```
@@ -72,13 +70,12 @@ Proceed? [confirm with user]
 
 For each story (in order):
 
-1. Derive branch name from story: `story-XXX-<kebab-case-title>`
-   - Example: STORY-022 "Improve wt --init worktrees path prompt" → `story-022-improve-wt-init-worktrees-path-prompt`
-   - Strip special characters, lowercase, replace spaces with hyphens
+1. Derive branch name from story key: `story-{key}`
+   - Example: `3-17-fix-fzf-esc-cancellation-silently-ignored` → `story-3-17-fix-fzf-esc-cancellation-silently-ignored`
    - **No slashes in branch names** — slashes create nested directories in worktreesDir
 2. Check if worktree already exists: run `git worktree list --porcelain` and search
    for the branch
-3. If exists: log `EXISTS: STORY-XXX → <path>` and note the path
+3. If exists: log `EXISTS: {key} → <path>` and note the path
 4. If not: create via `wt -n <branch>` by running:
    ```bash
    source <repo_root>/wt.sh && wt -n <branch>
@@ -92,21 +89,21 @@ For each story (in order):
 After all worktrees are created, report to the user:
 
 ```
-Launched N worktrees for Sprint X:
-  STORY-022 → /path/to/worktrees/story-022-improve-wt-init-worktrees-path-prompt
-  STORY-015 → /path/to/worktrees/story-015-add-more-granular-clear-options
+Launched N worktrees:
+  3-17 → /path/to/worktrees/story-3-17-fix-fzf-esc-cancellation-silently-ignored
 
 Next steps:
-  cd <worktree-path> && claude "/sprint-orchestrator STORY-XXX"
+  cd <worktree-path> && claude "/sprint-orchestrator 3-17"
 ```
 
 ## Key Details
 
-- **Sprint status**: `.bmad/sprint-status.yaml` — sole source of truth for stories, statuses, and dependencies
-- **Branch naming**: `story-XXX-<kebab-title>` — NO slashes (slashes create nested directories)
+- **Sprint status**: `docs/implementation-artifacts/sprint-status.yaml` — sole source of truth for stories and statuses
+- **Branch naming**: `story-{key}` — NO slashes (slashes create nested directories)
+- **Story key format**: `{epic}-{story}-{kebab-title}` (e.g., `3-17-fix-fzf-esc-cancellation-silently-ignored`)
 - **Hook setup**: the `created` hook runs `pnpm install` in the new worktree
 - **Hooks directory**: `.worktrees/hooks` is auto-symlinked by `_symlink_hooks` in `wt.sh`
-- **Parallelism control**: pass fewer story numbers to limit concurrent sessions
+- **Parallelism control**: pass fewer story keys to limit concurrent sessions
 - **Permissions**: `.claude/settings.json` is git-tracked — all worktrees inherit
   tool permissions automatically
 - **`.worktrees/` is gitignored** — hook changes do not appear in `git status`

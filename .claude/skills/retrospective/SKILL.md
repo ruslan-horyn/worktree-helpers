@@ -3,49 +3,49 @@ name: retrospective
 description: >
   This skill should be used when the user asks to "run retrospective", "sprint retro",
   "close sprint", "review sprint", "what went well", "sprint review", "finish sprint",
-  or wants to analyze a completed sprint's metrics, capture learnings, and formally
-  close it. Accepts an optional sprint number as argument (e.g., "4").
-version: 1.0.0
+  or wants to analyze a completed epic's stories, capture learnings, and formally
+  close it. Accepts an optional epic number as argument (e.g., "3").
+version: 2.0.0
 ---
 
-# Sprint Retrospective
+# Epic Retrospective
 
-Analyze sprint metrics, capture learnings (what went well / what to improve), define
-action items, generate a retrospective document, and close the sprint.
+Analyze the in-progress epic, capture learnings (what went well / what to improve), define
+action items, generate a retrospective document, and formally close the epic.
 
 ## Usage
 
 ```
-/retrospective 4
-/retrospective          # auto-detect active or most recently completed sprint
+/retrospective 3
+/retrospective          # auto-detect the in-progress epic
 ```
 
 ## Argument Parsing
 
-Optional sprint number from skill arguments. Accepted formats:
+Optional epic number from skill arguments. Accepted formats:
 
-- Bare number: `4`
-- With prefix: `Sprint 4`, `sprint-4`
+- Bare number: `3`
+- With prefix: `Epic 3`, `epic-3`
 
-If no argument: use the sprint with `status: "active"`. If no active sprint, use the
-most recent `status: "completed"` sprint.
+If no argument: use the epic with `status: "in-progress"` in `development_status`.
+If no in-progress epic, use the most recently completed epic (last `done` epic key).
 
 ## Workflow
 
-### Step 1: Load Sprint Data
+### Step 1: Load Epic Data
 
-1. Read `.bmad/sprint-status.yaml`
-2. Identify target sprint (from argument or auto-detect)
-3. Extract all stories, points, dates, and velocity data
-4. Verify the sprint has work to review (at least 1 completed story)
+1. Read `docs/implementation-artifacts/sprint-status.yaml`
+2. Identify target epic from argument or auto-detect (`epic-N: in-progress`)
+3. Extract all story keys belonging to that epic (keys matching `N-*` pattern, excluding `epic-*` keys)
+4. Count: done stories, ready-for-dev stories, backlog stories
+5. Verify the epic has at least 1 `done` story
 
 Present summary:
 
 ```
-Sprint N Retrospective — "{sprint_goal}"
-Period: {start_date} to {end_date}
-Stories: {completed}/{total} completed
-Points: {completed_points}/{committed_points} delivered
+Epic 3 Retrospective — "Quality, Polish & Distribution"
+Stories: {done_count}/{total_count} completed
+Remaining: {ready_for_dev + backlog count}
 ```
 
 ### Step 2: Compute Metrics
@@ -54,72 +54,54 @@ Calculate and present:
 
 | Metric | Value |
 |--------|-------|
-| **Velocity** | {completed_points} pts |
-| **Commitment accuracy** | {completed_points}/{committed_points} = X% |
-| **Completion rate** | {stories_completed}/{stories_total} = X% |
-| **Avg points/story** | {completed_points}/{stories_completed} |
-| **Rolling velocity** | Compare to previous sprints from `velocity` section |
+| **Stories completed** | {done_count} / {total_count} |
+| **Stories remaining** | {remaining_count} |
+| **Completion rate** | {done_count}/{total_count} = X% |
 
-**Velocity trend:** Compare current sprint velocity to the rolling average.
-Flag if it deviates by more than 20% in either direction.
-
-**Estimation analysis:** For each completed story, compare points to actual
-complexity (based on story count, blocked-by chains, completion order).
+**Story analysis:** For each completed story, note the category (bug fix, feature, UX improvement, etc.)
+and summarize the types of work done in this epic.
 
 ### Step 3: Facilitate Retrospective
 
 Use AskUserQuestion to gather input on each category:
 
 **Question 1 — What went well?**
-Offer 3-4 options based on sprint data analysis (e.g., "All stories completed",
-"Good velocity", "No blockers"), plus free text via "Other".
+Offer 3-4 options based on epic data analysis (e.g., "High completion rate",
+"Good story sizing", "No major blockers"), plus free text via "Other".
 
 **Question 2 — What to improve?**
-Offer 3-4 options based on patterns spotted (e.g., "Estimation accuracy",
-"Story dependencies", "Scope creep"), plus free text.
+Offer 3-4 options based on patterns spotted (e.g., "Story dependencies",
+"Scope of stories", "Testing coverage"), plus free text.
 
-**Question 3 — Action items for next sprint?**
+**Question 3 — Action items for next epic?**
 Offer 2-3 concrete suggestions based on the "improve" answers, plus free text.
 
 ### Step 4: Generate Retrospective Document
 
-Save to: `docs/retrospectives/sprint-{N}-retro.md`
+Save to: `docs/retrospectives/epic-{N}-retro.md`
 
 Template:
 
 ```markdown
-# Sprint {N} Retrospective
+# Epic {N} Retrospective
 
 **Date:** {today}
-**Sprint Goal:** {sprint_goal}
-**Period:** {start_date} — {end_date}
+**Epic:** {epic_title}
+
+## Stories in Epic
+
+| Story Key | Title | Status |
+|-----------|-------|--------|
+{for each story in epic}
+| {story_key} | {title} | {status} |
+{end for}
 
 ## Metrics
 
 | Metric | Value |
 |--------|-------|
-| Velocity | {X} pts |
-| Commitment accuracy | {X}% ({completed}/{committed} pts) |
-| Completion rate | {X}% ({completed_stories}/{total_stories} stories) |
-| Avg points/story | {X} |
-| Rolling velocity | {X} pts (previous: {prev_avg}) |
-
-## Stories Delivered
-
-| Story | Title | Points | Completed |
-|-------|-------|--------|-----------|
-{for each completed story}
-| {story_id} | {title} | {points} | {completion_date} |
-{end for}
-
-{if incomplete stories}
-## Stories Not Completed
-
-| Story | Title | Points | Status | Reason |
-|-------|-------|--------|--------|--------|
-{for each incomplete story}
-{end for}
-{end if}
+| Stories completed | {done}/{total} ({X}%) |
+| Stories remaining | {remaining} |
 
 ## What Went Well
 
@@ -129,51 +111,44 @@ Template:
 
 {user answers from Step 3}
 
-## Action Items
+## Action Items for Next Epic
 
 {user answers from Step 3, formatted as checklist}
 - [ ] {action item 1}
 - [ ] {action item 2}
 ```
 
-### Step 5: Close Sprint
+### Step 5: Close Epic
 
-1. **Update `.bmad/sprint-status.yaml`:**
-   - Set sprint `status` → `"completed"`
-   - Set `end_date` → today (if different from planned)
-   - Recalculate `completed_points` to match actual story totals
-   - Update `velocity.sprint_{N}` with actual velocity
-   - Recalculate `rolling_average` from all completed sprints
+1. **Update `docs/implementation-artifacts/sprint-status.yaml`:**
+   - Set `epic-{N}` → `done`
+   - Set `epic-{N}-retrospective` → `done`
+   - Set the next epic status → `in-progress` (if applicable)
 
-2. **Update sprint plan doc** (path from `sprint_plan_path`):
-   - Mark sprint as completed in the plan document if it has a status section
-
-3. Present the updates:
+2. Present the updates:
 
 ```
-Sprint {N} closed.
-  Status: completed
-  Velocity: {X} pts (rolling avg: {Y})
-  Retro doc: docs/retrospectives/sprint-{N}-retro.md
+Epic {N} closed.
+  Status: done
+  Retro doc: docs/retrospectives/epic-{N}-retro.md
 
-  Next sprint: Sprint {N+1} — {goal}
-  To start: /launch-sprint
+  Next epic: Epic {N+1} — {title}
+  To start next story: /launch-sprint
 ```
 
 ## Key Details
 
-- **Single data source:** `.bmad/sprint-status.yaml` — all metrics derived from here
-- **Retrospective docs:** `docs/retrospectives/sprint-{N}-retro.md`
-- **Velocity tracking:** Update both `velocity.sprint_{N}` and `rolling_average`
-- **Sprint closure:** Setting `status: "completed"` is the formal close action
-- **Incomplete stories:** If stories remain, note them but still close the sprint.
-  Incomplete stories should be moved to the next sprint during `/sprint-planning`.
+- **Single data source:** `docs/implementation-artifacts/sprint-status.yaml` — all status tracking
+- **Story keys:** Format `{epic}-{story}-{kebab-title}` (e.g., `3-17-fix-fzf-esc-cancellation-silently-ignored`)
+- **Retrospective docs:** `docs/retrospectives/epic-{N}-retro.md`
+- **Epic closure:** Setting `epic-{N}: done` and `epic-{N}-retrospective: done` is the formal close action
+- **Remaining stories:** If stories remain `ready-for-dev` or `backlog` in the epic, note them but still close if retrospective is the goal
 
 ## Error Handling
 
 | Scenario | Action |
 |----------|--------|
-| No active sprint found | Check for most recent completed sprint, or ask user for sprint number |
-| Sprint has 0 completed stories | Warn user, offer to close anyway or abort |
+| No in-progress epic found | Check for most recently completed epic, or ask user for epic number |
+| Epic has 0 completed stories | Warn user, offer to close anyway or abort |
 | Retrospective doc already exists | Ask user: overwrite or create versioned copy |
-| sprint-status.yaml missing | Direct user to run `/sprint-planning` first |
+| sprint-status.yaml missing | Direct user to check `docs/implementation-artifacts/` |
